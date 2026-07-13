@@ -1,12 +1,40 @@
+import os
+import smtplib
+from email.mime.text import MIMEText
+
 import requests
 from bs4 import BeautifulSoup
 from datetime import datetime
 import csv
-import os
 import schedule
 import time
+from dotenv import load_dotenv
+
+load_dotenv()
 
 ARQUIVO_HISTORICO = "historico_precos.csv"
+EMAIL_REMETENTE = os.getenv("EMAIL_REMETENTE")
+SENHA_APP = os.getenv("SENHA_APP")
+EMAIL_DESTINATARIO = os.getenv("EMAIL_DESTINATARIO")
+
+
+def enviar_email(assunto, corpo):
+    if not all([EMAIL_REMETENTE, SENHA_APP, EMAIL_DESTINATARIO]):
+        print("[ERRO] Credenciais de e-mail não configuradas no arquivo .env")
+        return
+
+    mensagem = MIMEText(corpo)
+    mensagem["Subject"] = assunto
+    mensagem["From"] = EMAIL_REMETENTE
+    mensagem["To"] = EMAIL_DESTINATARIO
+
+    try:
+        with smtplib.SMTP_SSL("smtp.gmail.com", 465) as servidor:
+            servidor.login(EMAIL_REMETENTE, SENHA_APP)
+            servidor.send_message(mensagem)
+        print("[E-MAIL] Enviado com sucesso.")
+    except Exception as erro:
+        print(f"[ERRO] Falha ao enviar e-mail: {erro}")
 
 
 def buscar_preco(url):
@@ -44,14 +72,17 @@ def salvar_no_historico(nome_produto, preco):
         escritor.writerow([data_formatada, nome_produto, preco])
 
 
-def comparar_precos(preco_novo, preco_anterior):
+def comparar_precos(nome_produto, preco_novo, preco_anterior):
     """Devolve uma mensagem comparando o preço novo com o anterior."""
     if preco_anterior is None:
         return "Primeira vez monitorando este produto. Nada para comparar ainda."
     elif preco_novo > preco_anterior:
         return f"⬆ O preço subiu! De £{preco_anterior} para £{preco_novo}"
     elif preco_novo < preco_anterior:
-        return f"⬇ O preço caiu! De £{preco_anterior} para £{preco_novo}"
+        assunto = f"Preço caiu: {nome_produto}"
+        corpo = f"O preço de '{nome_produto}' caiu de £{preco_anterior} para £{preco_novo}!"
+        enviar_email(assunto, corpo)
+        return f"⬇ O preço caiu! De £{preco_anterior} para £{preco_novo} (e-mail enviado)"
     else:
         return f"➡ O preço não mudou. Continua £{preco_novo}"
 
@@ -61,7 +92,7 @@ def monitorar_produto(nome_produto, url):
     preco_novo = buscar_preco(url)
     preco_anterior = buscar_ultimo_preco_salvo(nome_produto)
 
-    mensagem = comparar_precos(preco_novo, preco_anterior)
+    mensagem = comparar_precos(nome_produto, preco_novo, preco_anterior)
     print(f"[{nome_produto}] {mensagem}")
 
     salvar_no_historico(nome_produto, preco_novo)
